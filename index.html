@@ -642,6 +642,324 @@ status("Zeit abgelaufen. Bitte Woche abschließen.");
 },250);
 };
 
+// BeerFlow V2.2 - Live Analytics
+
+const analytics = document.createElement("section");
+analytics.className = "panel";
+analytics.style.marginTop = "16px";
+
+analytics.innerHTML = `
+<h2>Supply Chain – Live Analytics</h2>
+<p>Automatische Auswertung nach jeder Spielwoche</p>
+
+<div class="grid">
+  <div>
+    <div class="small">Lagerkosten gesamt</div>
+    <div class="metric" id="holdingTotal">0 €</div>
+  </div>
+  <div>
+    <div class="small">Rückstandskosten gesamt</div>
+    <div class="metric" id="backlogTotal">0 €</div>
+  </div>
+</div>
+
+<div id="analyticsCharts"></div>
+
+<button id="exportCSV">
+  Statistik als CSV exportieren
+</button>
+`;
+
+$("game").appendChild(analytics);
+
+const chartColors = [
+  "#2563eb",
+  "#16a34a",
+  "#ea580c",
+  "#9333ea",
+  "#334155"
+];
+
+// Wochenstatistik erweitern
+const originalAdvance = advance;
+
+advance = function(s, quantities) {
+  const result = originalAdvance(s, quantities);
+  const h = result.history[result.history.length - 1];
+
+  h.stocks = result.roles.map(x => x.stock);
+  h.backlogs = result.roles.map(x => x.backlog);
+  h.holdingCost = h.stocks.reduce((a,b) => a+b, 0);
+  h.backlogCost = 2 * h.backlogs.reduce((a,b) => a+b, 0);
+
+  h.roleCosts = result.roles.map(
+    (x,i) => x.cost - s.roles[i].cost
+  );
+
+  return result;
+};
+
+// Diagramme ohne externe Bibliotheken
+function drawChart(title, history, series, unit) {
+
+  const W = 800;
+  const H = 300;
+  const left = 65;
+  const right = 25;
+  const top = 25;
+  const bottom = 45;
+
+  const values = history.flatMap(
+    h => series.map(s => s.get(h))
+  ).filter(Number.isFinite);
+
+  if (!values.length) {
+    return `
+      <div class="panel">
+        <h3>${title}</h3>
+        <p>Noch keine abgeschlossenen Wochen.</p>
+      </div>
+    `;
+  }
+
+  const max = Math.max(1, ...values);
+  const step = Math.max(1, Math.ceil(max / 5));
+  const yMax = step * 5;
+
+  const x = w =>
+    left + (w - 1) / 25 * (W-left-right);
+
+  const y = v =>
+    H-bottom-v/yMax*(H-top-bottom);
+
+  let svg = `
+    <svg viewBox="0 0 ${W} ${H}"
+         style="width:100%;height:auto">
+  `;
+
+  for (let i=0; i<=5; i++) {
+    const v = i * step;
+
+    svg += `
+      <line x1="${left}" y1="${y(v)}"
+        x2="${W-right}" y2="${y(v)}"
+        stroke="#e2e8f0"/>
+      <text x="${left-10}" y="${y(v)+4}"
+        text-anchor="end" font-size="12"
+        fill="#64748b">${v}</text>
+    `;
+  }
+
+  for (let w=1; w<=26; w++) {
+    if (w===1 || w%5===0 || w===26) {
+      svg += `
+        <text x="${x(w)}" y="${H-20}"
+          text-anchor="middle" font-size="12"
+          fill="#64748b">${w}</text>
+      `;
+    }
+  }
+
+  svg += `
+    <text x="${left}" y="15"
+      font-size="12" fill="#64748b">${unit}</text>
+    <text x="${W/2}" y="${H-3}"
+      text-anchor="middle"
+      font-size="12" fill="#64748b">Spielwoche</text>
+  `;
+
+  series.forEach((s,i) => {
+
+    const points = history
+      .map(h => ({w:h.week,v:s.get(h)}))
+      .filter(p => Number.isFinite(p.v));
+
+    const color = chartColors[i];
+
+    svg += `
+      <polyline
+        points="${points.map(
+          p => x(p.w)+","+y(p.v)
+        ).join(" ")}"
+        fill="none"
+        stroke="${color}"
+        stroke-width="2.5"
+        stroke-linejoin="round"/>
+    `;
+
+    points.forEach(p => {
+      svg += `
+        <circle cx="${x(p.w)}"
+          cy="${y(p.v)}" r="3.5"
+          fill="${color}">
+          <title>
+            Woche ${p.w}: ${p.v} ${unit}
+          </title>
+        </circle>
+      `;
+    });
+  });
+
+  svg += "</svg>";
+
+  const legend = series.map((s,i) => `
+    <span style="
+      display:inline-block;
+      margin:5px 12px 5px 0;
+      color:${chartColors[i]};
+      font-size:13px;
+      font-weight:bold">
+      ● ${s.name}
+    </span>
+  `).join("");
+
+  return `
+    <div class="panel">
+      <h3>${title}</h3>
+      ${legend}
+      ${svg}
+    </div>
+  `;
+}
+
+function updateAnalytics() {
+
+  if (!state) return;
+
+  const h = state.history || [];
+
+  const holding = h.reduce(
+    (a,b) => a+(b.holdingCost ?? 0), 0
+  );
+
+  const backlog = h.reduce(
+    (a,b) => a+(b.backlogCost ?? 0), 0
+  );
+
+  const complete = h.every(
+    x => Number.isFinite(x.holdingCost)
+      && Number.isFinite(x.backlogCost)
+  );
+
+  $("holdingTotal").textContent =
+    complete ? holding+" €" : holding+" € (Teilwert)";
+
+  $("backlogTotal").textContent =
+    complete ? backlog+" €" : backlog+" € (Teilwert)";
+
+  const orderSeries = names.map((name,i) => ({
+    name:name,
+    get:h => h.orders?.[i]
+  }));
+
+  orderSeries.push({
+    name:"Endkundennachfrage",
+    get:h => h.demand
+  });
+
+  const stockSeries = names.map((name,i) => ({
+    name:name,
+    get:h => h.stocks?.[i]
+  }));
+
+  const backlogSeries = names.map((name,i) => ({
+    name:name,
+    get:h => h.backlogs?.[i]
+  }));
+
+  $("analyticsCharts").innerHTML =
+
+    drawChart(
+      "1. Bestellmengen und Bullwhip-Effekt",
+      h, orderSeries, "KK"
+    ) +
+
+    drawChart(
+      "2. Lagerbestände",
+      h, stockSeries, "KK"
+    ) +
+
+    drawChart(
+      "3. Lieferrückstände",
+      h, backlogSeries, "KK"
+    ) +
+
+    drawChart(
+      "4. Kumulierte Gesamtkosten",
+      h,
+      [{name:"Gesamtkosten",get:h=>h.total}],
+      "€"
+    );
+}
+
+// Diagramme bei jeder Synchronisierung aktualisieren
+const originalRender = render;
+
+render = function() {
+  originalRender();
+  updateAnalytics();
+};
+
+// Excel-kompatibler CSV-Export
+$("exportCSV").onclick = function() {
+
+  if (!state || !state.history.length) {
+    status("Noch keine abgeschlossenen Wochen.",true);
+    return;
+  }
+
+  const rows = [[
+    "Woche",
+    "Kundennachfrage",
+    ...names.map(n=>n+" Bestellung"),
+    ...names.map(n=>n+" Lager"),
+    ...names.map(n=>n+" Rückstand"),
+    ...names.map(n=>n+" Wochenkosten"),
+    "Lagerkosten Woche",
+    "Rückstandskosten Woche",
+    "Gesamtkosten kumuliert"
+  ]];
+
+  state.history.forEach(h => {
+    rows.push([
+      h.week,
+      h.demand,
+      ...h.orders,
+      ...(h.stocks || ["","","",""]),
+      ...(h.backlogs || ["","","",""]),
+      ...(h.roleCosts || ["","","",""]),
+      h.holdingCost ?? "",
+      h.backlogCost ?? "",
+      h.total
+    ]);
+  });
+
+  const csv = "\uFEFF" + rows
+    .map(r=>r.join(";"))
+    .join("\r\n");
+
+  const blob = new Blob(
+    [csv],
+    {type:"text/csv;charset=utf-8"}
+  );
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+
+  a.href = url;
+  a.download = "BeerFlow-"+room+".csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+
+// Versionsbezeichnung aktualisieren
+document.title = "BeerFlow V2.2";
+document.querySelector("header h1").textContent =
+  "BeerFlow V2.2 – Live Analytics";
+
 })();
 </script>
 
