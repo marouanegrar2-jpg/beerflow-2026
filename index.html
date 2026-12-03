@@ -1,0 +1,649 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BeerFlow V2.1</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f5;color:#182438;font-family:Arial,sans-serif}
+header{background:#172438;color:white;padding:25px 5%}
+h1{margin:0;font-size:30px}
+header p{margin:6px 0;color:#b8c8db}
+main{max-width:1450px;margin:auto;padding:20px}
+.panel{background:white;border:1px solid #dce3e9;border-radius:12px;padding:20px;margin-bottom:16px}
+h2,h3{margin-top:0}
+button,input,select{font-size:15px;padding:12px;border-radius:7px;margin:4px}
+input,select{border:1px solid #ccd5df;max-width:100%}
+button{background:#176b60;color:white;border:0;cursor:pointer;font-weight:bold}
+button:hover{background:#10564d}
+button:disabled{opacity:.45;cursor:not-allowed}
+.secondary{background:#475569}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.role{background:white;border-radius:12px;padding:18px;border-top:5px solid #176b60;box-shadow:0 2px 6px #0001}
+.metric{font-size:28px;font-weight:bold;margin:5px 0}
+.small{color:#64748b;font-size:13px}
+.red{color:#c0392b}
+.green{color:#176b60}
+.active{outline:2px solid #176b60}
+.status{padding:12px;background:#e2eee9;border-radius:8px;white-space:pre-wrap}
+.error{background:#fee2e2;color:#991b1b}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left}
+.scroll{overflow:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<header>
+<h1>BeerFlow V2.1</h1>
+<p>Intelligent Supply Chain Cockpit</p>
+</header>
+
+<main>
+
+<section class="panel" id="start">
+<h2>Spiel starten</h2>
+<p>Vorlesungsmodus: physische Ware, digitale Bestellungen.</p>
+
+<input id="code" placeholder="Raumcode">
+<select id="role">
+<option value="0">Einzelhandel</option>
+<option value="1">Großhandel</option>
+<option value="2">Distribution</option>
+<option value="3">Produktion</option>
+<option value="4">Beobachter / Professor</option>
+</select>
+
+<button id="create">Online-Raum erstellen</button>
+<button id="join">Beitreten</button>
+<button id="local" class="secondary">Lokale Simulation</button>
+</section>
+
+<div id="status" class="status">
+JavaScript wird geladen ...
+</div>
+
+<section id="game" hidden>
+
+<div class="panel">
+<h2 id="roomTitle"></h2>
+<div class="grid">
+<div>
+<div class="small">Spielwoche</div>
+<div class="metric" id="week">1</div>
+</div>
+<div>
+<div class="small">Gesamtkosten</div>
+<div class="metric" id="cost">0 €</div>
+</div>
+<div>
+<div class="small">Restzeit</div>
+<div class="metric" id="timer">60 s</div>
+<button id="startTimer">Timer starten</button>
+</div>
+</div>
+</div>
+
+<div class="panel" id="demandPanel">
+<h3>Physische Kundenbestellung</h3>
+<input type="number" id="demand" min="0" max="10000" value="4">
+<button id="saveDemand">Nachfrage bestätigen</button>
+<p id="demandInfo"></p>
+</div>
+
+<div class="grid" id="cards"></div>
+
+<div class="panel" style="margin-top:16px">
+<h3>Wochensteuerung</h3>
+<p id="progress"></p>
+<button id="next">Woche abschließen</button>
+<button class="secondary" onclick="location.reload()">Spiel verlassen</button>
+</div>
+
+<div class="panel scroll">
+<h3>Statistik</h3>
+<table>
+<thead>
+<tr>
+<th>Woche</th>
+<th>Nachfrage</th>
+<th>Einzelhandel</th>
+<th>Großhandel</th>
+<th>Distribution</th>
+<th>Produktion</th>
+<th>Gesamtkosten</th>
+</tr>
+</thead>
+<tbody id="history"></tbody>
+</table>
+</div>
+
+</section>
+</main>
+
+<script>
+(function(){
+
+const $ = id => document.getElementById(id);
+
+const names = [
+"Einzelhandel",
+"Großhandel",
+"Distribution",
+"Produktion"
+];
+
+let db, auth, F;
+let state = null;
+let room = "";
+let role = 0;
+let local = false;
+let orders = {};
+let members = {};
+let timer = null;
+let busy = false;
+
+function status(message,error=false){
+$("status").textContent=message;
+$("status").className=error?"status error":"status";
+}
+
+window.addEventListener("error",e=>{
+status("JavaScript-Fehler: "+e.message,true);
+});
+
+window.addEventListener("unhandledrejection",e=>{
+status("Fehler: "+(e.reason?.message||e.reason),true);
+});
+
+status("JavaScript erfolgreich geladen. Lokale Simulation verfügbar.");
+
+function initial(){
+return {
+week:1,
+demand:null,
+forecast:4,
+total:0,
+history:[],
+roles:names.map(()=>({
+stock:12,
+backlog:0,
+incoming:4,
+transport:4,
+previousOrder:4,
+cost:0
+}))
+};
+}
+
+function quantity(value){
+const n=Number(value);
+if(!Number.isInteger(n)||n<0||n>10000){
+throw new Error("Bitte eine ganze Zahl zwischen 0 und 10000 eingeben.");
+}
+return n;
+}
+
+async function connect(){
+if(db&&auth?.currentUser)return;
+
+status("Firebase-Verbindung wird aufgebaut ...");
+
+const config={
+apiKey:"AIzaSyCHSnJb0i1ltnCz1YgFrn3vvaagkE1ZutI",
+authDomain:"beerflow-2026.firebaseapp.com",
+projectId:"beerflow-2026",
+storageBucket:"beerflow-2026.firebasestorage.app",
+messagingSenderId:"84328484102",
+appId:"1:84328484102:web:1266a69ff8cb4947c32287"
+};
+
+const A=await import(
+"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"
+);
+
+const U=await import(
+"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"
+);
+
+F=await import(
+"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js"
+);
+
+const app=A.getApps().length?A.getApp():A.initializeApp(config);
+auth=U.getAuth(app);
+db=F.getFirestore(app);
+
+await auth.authStateReady();
+
+if(!auth.currentUser){
+await U.signInAnonymously(auth);
+}
+
+status("Firebase verbunden. Anmeldung erfolgreich.");
+}
+
+function roomRef(){
+return F.doc(db,"rooms",room);
+}
+
+function memberRef(r){
+return F.doc(db,"rooms",room,"members",String(r));
+}
+
+async function claim(){
+if(role===4)return;
+
+await F.runTransaction(db,async tx=>{
+const ref=memberRef(role);
+const snap=await tx.get(ref);
+
+if(snap.exists()){
+if(snap.data().uid!==auth.currentUser.uid){
+throw new Error("Diese Rolle ist bereits besetzt.");
+}
+}else{
+tx.set(ref,{uid:auth.currentUser.uid});
+}
+});
+}
+
+function listen(){
+
+F.onSnapshot(roomRef(),snap=>{
+if(!snap.exists()){
+status("Spielraum nicht gefunden.",true);
+return;
+}
+state=snap.data().state;
+render();
+},e=>status(e.message,true));
+
+F.onSnapshot(
+F.collection(db,"rooms",room,"orders"),
+snap=>{
+orders={};
+snap.forEach(d=>orders[d.id]=d.data().qty);
+render();
+},e=>status(e.message,true));
+
+F.onSnapshot(
+F.collection(db,"rooms",room,"members"),
+snap=>{
+members={};
+snap.forEach(d=>members[d.id]=d.data().uid);
+render();
+},e=>status(e.message,true));
+
+}
+
+function showGame(){
+$("start").hidden=true;
+$("game").hidden=false;
+render();
+}
+
+function safe(fn){
+return async function(){
+if(busy)return;
+busy=true;
+try{
+await fn();
+}catch(e){
+status("Fehler: "+e.message,true);
+}finally{
+busy=false;
+}
+};
+}
+
+$("create").onclick=safe(async()=>{
+await connect();
+
+local=false;
+role=0;
+
+room=Array.from(
+crypto.getRandomValues(new Uint8Array(8)),
+n=>n.toString(16).padStart(2,"0")
+).join("").toUpperCase();
+
+state=initial();
+
+await F.setDoc(roomRef(),{
+owner:auth.currentUser.uid,
+state:state
+});
+
+await claim();
+listen();
+showGame();
+status("Online-Spielraum erstellt: "+room);
+});
+
+$("join").onclick=safe(async()=>{
+room=$("code").value.trim().toUpperCase();
+if(!/^[A-Z0-9]{4,32}$/.test(room)){
+throw new Error("Bitte einen gültigen Raumcode eingeben.");
+}
+
+role=Number($("role").value);
+local=false;
+
+await connect();
+
+const snap=await F.getDoc(roomRef());
+
+if(!snap.exists()){
+throw new Error("Spielraum nicht gefunden.");
+}
+
+await claim();
+
+state=snap.data().state;
+listen();
+showGame();
+status("Spielraum erfolgreich betreten.");
+});
+
+$("local").onclick=safe(async()=>{
+local=true;
+room="SIMULATION";
+role=0;
+state=initial();
+orders={};
+members={0:true,1:true,2:true,3:true};
+showGame();
+status("Lokale Simulation gestartet. Firebase nicht erforderlich.");
+});
+
+function orderKey(r){
+return state.week+"_"+r;
+}
+
+function forecast(){
+if(state.demand===null)return state.forecast;
+return .5*state.demand+.5*state.forecast;
+}
+
+function demandFor(r){
+return r===0?state.demand:state.roles[r-1].previousOrder;
+}
+
+function shipment(r){
+const x=state.roles[r];
+const demand=demandFor(r);
+
+if(demand===null)return 0;
+
+return Math.min(
+x.stock+x.incoming,
+x.backlog+demand
+);
+}
+
+function recommend(r){
+const x=state.roles[r];
+const d=demandFor(r);
+
+if(d===null)return 0;
+
+const available=x.stock+x.incoming;
+const shipped=shipment(r);
+const stock=available-shipped;
+const backlog=x.backlog+d-shipped;
+
+const position=stock+x.transport-backlog;
+const target=forecast()*3;
+
+return Math.max(0,Math.min(10000,
+Math.round(target-position)
+));
+}
+
+function render(){
+if(!state)return;
+
+$("roomTitle").textContent=
+(local?"Lokale Simulation":"Raum: "+room)+
+" | "+(local?"Alle Rollen":names[role]||"Beobachter");
+
+$("week").textContent=state.week>26?"Beendet":state.week+" / 26";
+$("cost").textContent=state.total+" €";
+
+$("demandPanel").hidden=!(local||role===0);
+
+$("saveDemand").disabled=
+state.demand!==null||state.week>26;
+
+$("demandInfo").textContent=
+state.demand===null?
+"Bitte Kundenbestellung vom Papier eingeben.":
+"Bestätigte Nachfrage: "+state.demand+" KK";
+
+const oldValues={};
+
+document.querySelectorAll(".orderInput").forEach(el=>{
+oldValues[el.id]=el.value;
+});
+
+$("cards").innerHTML=state.roles.map((x,r)=>{
+const d=demandFor(r);
+const sent=shipment(r);
+const remaining=d===null?
+x.stock:x.stock+x.incoming-sent;
+
+const backlog=d===null?
+x.backlog:x.backlog+d-sent;
+
+const own=local||role===r;
+const submitted=orders[orderKey(r)]!==undefined;
+const rec=recommend(r);
+
+return `
+<div class="role ${own?"active":""}">
+<h3>${names[r]}</h3>
+<p class="small">${members[r]?"Teilnehmer verbunden":"Rolle frei"}</p>
+
+<div class="small">Lager nach Lieferung</div>
+<div class="metric">${remaining} KK</div>
+
+<p class="red">Rückstand: ${backlog} KK</p>
+<p>Wareneingang: ${x.incoming} KK</p>
+<p>Transport: ${x.transport} KK</p>
+<p>Bestelleingang: ${d===null?"–":d+" KK"}</p>
+<p>Jetzt physisch liefern: <b>${sent} KK</b></p>
+<p>Kumulierte Kosten: ${x.cost} €</p>
+
+<hr>
+<p class="green">
+Empfohlene Bestellung: <b>${rec} KK</b>
+</p>
+
+${submitted?
+`<p class="green">Bestätigt: ${orders[orderKey(r)]} KK</p>`:
+own&&state.demand!==null&&state.week<=26?
+`<input class="orderInput" id="q${r}" type="number"
+min="0" max="10000" value="${oldValues["q"+r]??rec}">
+<button data-role="${r}" class="send">Bestellen</button>`:
+"<p class='small'>Wartet auf Bestellung</p>"}
+</div>`;
+}).join("");
+
+document.querySelectorAll(".send").forEach(b=>{
+b.onclick=safe(()=>submit(Number(b.dataset.role)));
+});
+
+const count=names.filter((_,r)=>
+orders[orderKey(r)]!==undefined
+).length;
+
+$("progress").textContent=
+count+" von 4 Bestellungen bestätigt";
+
+$("next").disabled=
+(!local&&role!==0)||
+count!==4||
+state.demand===null||
+state.week>26;
+
+$("history").innerHTML=state.history.map(h=>
+`<tr>
+<td>${h.week}</td>
+<td>${h.demand}</td>
+${h.orders.map(n=>`<td>${n}</td>`).join("")}
+<td>${h.total} €</td>
+</tr>`
+).join("");
+}
+
+$("saveDemand").onclick=safe(async()=>{
+const n=quantity($("demand").value);
+
+if(local){
+state.demand=n;
+render();
+}else{
+await F.runTransaction(db,async tx=>{
+const snap=await tx.get(roomRef());
+const s=snap.data().state;
+
+if(s.demand!==null||s.week>26){
+throw new Error("Nachfrage bereits bestätigt oder Spiel beendet.");
+}
+
+s.demand=n;
+tx.update(roomRef(),{state:s});
+});
+}
+});
+
+async function submit(r){
+const n=quantity($("q"+r).value);
+const key=orderKey(r);
+
+if(local){
+orders[key]=n;
+render();
+}else{
+if(role!==r)throw new Error("Falsche Rolle.");
+
+await F.setDoc(
+F.doc(db,"rooms",room,"orders",key),
+{
+qty:n,
+week:state.week,
+role:r,
+uid:auth.currentUser.uid
+}
+);
+}
+
+status("Bestellung bestätigt: "+names[r]+" – "+n+" KK");
+}
+
+function advance(s,quantities){
+
+const deliveries=s.roles.map((x,r)=>{
+const d=r===0?s.demand:s.roles[r-1].previousOrder;
+return Math.min(x.stock+x.incoming,x.backlog+d);
+});
+
+const updated=s.roles.map((x,r)=>{
+
+const d=r===0?s.demand:s.roles[r-1].previousOrder;
+
+const stock=x.stock+x.incoming-deliveries[r];
+const backlog=x.backlog+d-deliveries[r];
+
+return {
+stock:stock,
+backlog:backlog,
+incoming:x.transport,
+transport:r===3?quantities[3]:deliveries[r+1],
+previousOrder:quantities[r],
+cost:x.cost+stock+2*backlog
+};
+});
+
+const total=updated.reduce((sum,x)=>sum+x.cost,0);
+
+return {
+week:s.week+1,
+demand:null,
+forecast:.5*s.demand+.5*s.forecast,
+roles:updated,
+total:total,
+history:[...s.history,{
+week:s.week,
+demand:s.demand,
+orders:quantities,
+total:total
+}]
+};
+}
+
+$("next").onclick=safe(async()=>{
+
+if(local){
+const q=names.map((_,r)=>orders[orderKey(r)]);
+if(q.some(n=>n===undefined))return;
+
+state=advance(state,q);
+render();
+
+}else{
+await F.runTransaction(db,async tx=>{
+const snap=await tx.get(roomRef());
+const s=snap.data().state;
+
+if(s.week!==state.week||s.week>26||s.demand===null){
+throw new Error("Spielwoche nicht mehr aktuell.");
+}
+
+const q=[];
+
+for(let r=0;r<4;r++){
+const ref=F.doc(db,"rooms",room,"orders",s.week+"_"+r);
+const order=await tx.get(ref);
+
+if(!order.exists()){
+throw new Error("Es fehlen noch Bestellungen.");
+}
+
+q.push(order.data().qty);
+}
+
+tx.update(roomRef(),{state:advance(s,q)});
+});
+}
+
+clearInterval(timer);
+$("timer").textContent="60 s";
+status("Woche erfolgreich abgeschlossen.");
+});
+
+$("startTimer").onclick=()=>{
+clearInterval(timer);
+let end=Date.now()+60000;
+$("timer").textContent="60 s";
+
+timer=setInterval(()=>{
+const t=Math.max(0,Math.ceil((end-Date.now())/1000));
+$("timer").textContent=t+" s";
+
+if(t===0){
+clearInterval(timer);
+status("Zeit abgelaufen. Bitte Woche abschließen.");
+}
+},250);
+};
+
+})();
+</script>
+
+</body>
+</html>
