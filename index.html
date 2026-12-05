@@ -1291,6 +1291,335 @@ document.title = "BeerFlow V2.3";
 document.querySelector("header h1").textContent =
   "BeerFlow V2.3 – Digital Game Assistant";
 
+// =========================================
+// BeerFlow V2.4 - Shared Game Timer
+// =========================================
+
+clearInterval(timer);
+
+const clockPanel = document.createElement("section");
+clockPanel.className = "panel";
+
+clockPanel.innerHTML = `
+<h2>Gemeinsame Spielsteuerung</h2>
+
+<div id="clockSettings">
+  <label>Wochenwechsel:</label>
+  <select id="clockMode">
+    <option value="auto">Automatisch</option>
+    <option value="manual">Manuell</option>
+  </select>
+
+  <label>Zeit pro Woche:</label>
+  <select id="clockDuration">
+    <option value="30">30 Sekunden</option>
+    <option value="60" selected>60 Sekunden</option>
+    <option value="120">120 Sekunden</option>
+    <option value="0">Ohne Zeitlimit</option>
+  </select>
+
+  <button id="clockStart">
+    Spiel starten
+  </button>
+
+  <button id="clockPause" class="secondary">
+    Einstellungen für nächste Woche speichern
+  </button>
+</div>
+
+<p id="clockInfo"></p>
+
+<div id="sharedClock"
+     style="font-size:44px;font-weight:bold;
+            text-align:center;padding:15px">
+  01:00
+</div>
+`;
+
+$("demandPanel").before(clockPanel);
+$("startTimer").hidden = true;
+
+let clockClosing = false;
+let clockRetry = 0;
+
+function clockHost() {
+  return local || role === 0;
+}
+
+function clockReady() {
+  return state &&
+    state.demand !== null &&
+    names.every((_,r) =>
+      orders[orderKey(r)] !== undefined
+    );
+}
+
+function clockFormat(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+
+  return String(m).padStart(2,"0") +
+    ":" + String(s).padStart(2,"0");
+}
+
+async function changeClock(start) {
+
+  if (!state || !clockHost()) return;
+
+  const mode = $("clockMode").value;
+  const duration = Number($("clockDuration").value);
+  const expectedWeek = state.week;
+
+  function apply(s) {
+
+    if (s.week !== expectedWeek || s.week > 26) {
+      throw new Error("Spielwoche nicht aktuell.");
+    }
+
+    if (start && s.clock?.started) {
+      throw new Error("Spiel läuft bereits.");
+    }
+
+    if (!start && !s.clock?.started) {
+      throw new Error("Bitte zuerst Spiel starten.");
+    }
+
+    s.clock = start ? {
+      started: true,
+      mode: mode,
+      duration: duration,
+      end: duration > 0
+        ? Date.now() + duration * 1000
+        : null
+    } : {
+      ...s.clock,
+      nextMode: mode,
+      nextDuration: duration
+    };
+
+    return s;
+  }
+
+  if (local) {
+    state = apply(state);
+    render();
+  } else {
+
+    await F.runTransaction(db, async tx => {
+      const snap = await tx.get(roomRef());
+      const s = apply(snap.data().state);
+      tx.update(roomRef(), {state:s});
+    });
+
+  }
+}
+
+$("clockStart").onclick = safe(async () => {
+
+  if (!local && !names.every((_,r) => members[r])) {
+    throw new Error(
+      "Bitte warten, bis alle vier Rollen besetzt sind."
+    );
+  }
+
+  await changeClock(true);
+});
+
+$("clockPause").onclick = safe(async () => {
+  await changeClock(false);
+  status("Einstellungen für nächste Woche gespeichert.");
+});
+
+// Timer beim Wochenwechsel automatisch erneuern
+
+const advanceV23 = advance;
+
+advance = function(s, quantities) {
+
+  const result = advanceV23(s, quantities);
+
+  const old = s.clock || {};
+
+  const mode = old.nextMode ?? old.mode ?? "auto";
+  const duration =
+    old.nextDuration ?? old.duration ?? 60;
+
+  result.clock = {
+    started: result.week <= 26,
+    mode: mode,
+    duration: duration,
+    end: result.week <= 26 && duration > 0
+      ? Date.now() + duration * 1000
+      : null
+  };
+
+  return result;
+};
+
+// Vorhandenen Wochenabschluss behalten
+
+const nextV23 = $("next").onclick;
+
+$("next").onclick = async function() {
+
+  if (!state || !clockHost()) return;
+  if (!state.clock?.started) return;
+  if (!clockReady()) return;
+  if (busy || clockClosing) return;
+
+  if (
+    state.clock.mode === "auto" &&
+    state.clock.end !== null &&
+    Date.now() < state.clock.end
+  ) {
+    return;
+  }
+
+  clockClosing = true;
+
+  try {
+    await nextV23();
+  } finally {
+    clockClosing = false;
+    clockRetry = Date.now() + 2000;
+    updateSharedClock();
+  }
+};
+
+function updateSharedClock() {
+
+  if (!state) return;
+
+  const c = state.clock;
+  const host = clockHost();
+
+  $("clockSettings").hidden = !host;
+
+  $("clockStart").disabled =
+    !!c?.started ||
+    state.week > 26 ||
+    (!local && !names.every((_,r) => members[r]));
+
+  $("clockPause").disabled =
+    !c?.started || state.week > 26;
+
+  $("startTimer").hidden = true;
+
+  if (state.week > 26) {
+
+    $("sharedClock").textContent = "Spiel beendet";
+    $("timer").textContent = "Ende";
+    $("clockInfo").textContent =
+      "Alle 26 Spielwochen abgeschlossen.";
+
+    $("next").disabled = true;
+    return;
+  }
+
+  if (!c?.started) {
+
+    $("sharedClock").textContent = "Bereit";
+    $("timer").textContent = "Bereit";
+    $("clockInfo").textContent =
+      "Warte auf den gemeinsamen Spielstart.";
+
+    $("next").disabled = true;
+    $("saveDemand").disabled = true;
+
+    document.querySelectorAll(".send")
+      .forEach(b => b.disabled = true);
+
+    return;
+  }
+
+  const seconds = c.end === null
+    ? null
+    : Math.max(
+        0,
+        Math.ceil((c.end - Date.now()) / 1000)
+      );
+
+  const display = seconds === null
+    ? "Ohne Zeitlimit"
+    : clockFormat(seconds);
+
+  $("sharedClock").textContent = display;
+  $("timer").textContent = display;
+
+  const color =
+    seconds !== null && seconds <= 10
+      ? "#c0392b"
+      : "#176b60";
+
+  $("sharedClock").style.color = color;
+  $("timer").style.color = color;
+
+  $("saveDemand").disabled =
+    state.demand !== null || !host;
+
+  document.querySelectorAll(".send")
+    .forEach(b => b.disabled = false);
+
+  const automatic = c.mode === "auto";
+  const expired = seconds === 0;
+  const ready = clockReady();
+
+  const count = names.filter((_,r) =>
+    orders[orderKey(r)] !== undefined
+  ).length;
+
+  $("clockInfo").textContent =
+    (automatic ? "Automatik" : "Manuell") +
+    " | " + count + " von 4 Bestellungen bestätigt";
+
+  if (expired && !ready) {
+
+    $("clockInfo").textContent =
+      "Zeit abgelaufen! Es fehlen noch Eingaben. " +
+      count + " von 4 Bestellungen bestätigt.";
+
+  } else if (expired && ready) {
+
+    $("clockInfo").textContent = automatic
+      ? "Zeit abgelaufen – Wochenwechsel."
+      : "Zeit abgelaufen – Woche abschließen.";
+
+  }
+
+  $("next").disabled =
+    !host ||
+    !ready ||
+    clockClosing ||
+    busy ||
+    (automatic && seconds !== null && !expired);
+
+  if (
+    host &&
+    automatic &&
+    expired &&
+    ready &&
+    !busy &&
+    !clockClosing &&
+    Date.now() >= clockRetry
+  ) {
+    $("next").click();
+  }
+}
+
+const renderV23 = render;
+
+render = function() {
+  renderV23();
+  updateSharedClock();
+};
+
+setInterval(updateSharedClock, 250);
+
+document.title = "BeerFlow V2.4";
+
+document.querySelector("header h1").textContent =
+  "BeerFlow V2.4 - Shared Game Timer";
+
 
 })();
 </script>
