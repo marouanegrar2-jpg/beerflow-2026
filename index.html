@@ -960,6 +960,667 @@ document.title = "BeerFlow V2.2";
 document.querySelector("header h1").textContent =
   "BeerFlow V2.2 – Live Analytics";
 
+
+// =========================================
+// BeerFlow V2.3 - Digital Game Assistant
+// =========================================
+
+const guideStyle = document.createElement("style");
+
+guideStyle.textContent = `
+.guide {
+  background: #fff;
+  border: 2px solid #176b60;
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+.guideBoard {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+  margin: 15px 0;
+}
+.guideField {
+  background: #b6d5eb;
+  color: #16374b;
+  border: 1px solid #729dbb;
+  border-radius: 8px;
+  padding: 12px 5px;
+  text-align: center;
+}
+.guideField strong {
+  display: block;
+  font-size: 26px;
+  margin-top: 8px;
+}
+.guideStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.guideNumber {
+  min-width: 28px;
+  height: 28px;
+  background: #176b60;
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+}
+.guideStep input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.guideDone {
+  background: #e4f3e9;
+}
+.guideResult {
+  background: #e4f3e9;
+  padding: 12px;
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.guideWarning {
+  background: #fff3cd;
+  padding: 10px;
+  border-radius: 8px;
+}
+`;
+
+document.head.appendChild(guideStyle);
+
+const guidePanel = document.createElement("section");
+
+guidePanel.id = "physicalGuide";
+
+$("cards").before(guidePanel);
+
+// Physische Schritte pro Rolle und Woche merken
+
+const guideChecks = {};
+
+function guideKey(r,i) {
+  return room + "_" + state.week + "_" + r + "_" + i;
+}
+
+function renderPhysicalGuide() {
+
+  if (!state) return;
+
+  if (state.week > 26) {
+    guidePanel.innerHTML = `
+      <div class="guide">
+        <h2>Spiel abgeschlossen</h2>
+        <p>Alle 26 Spielwochen wurden beendet.</p>
+        <p>Gesamtkosten: <b>${state.total} €</b></p>
+      </div>
+    `;
+    return;
+  }
+
+  if (!local && role === 4) {
+    guidePanel.innerHTML = `
+      <div class="guide">
+        <h2>Beobachter / Professor</h2>
+        <p>Live-Statistik aller vier Rollen.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const activeRoles = local ? [0,1,2,3] : [role];
+
+  guidePanel.innerHTML = activeRoles.map(r => {
+
+    const x = state.roles[r];
+
+    const customer = r === 0
+      ? "Endkunden"
+      : names[r-1];
+
+    const supplier = r === 3
+      ? "Rohmaterial"
+      : names[r+1];
+
+    const d = demandFor(r);
+
+    const sent = shipment(r);
+
+    const available = x.stock + x.incoming;
+
+    const remaining = available - sent;
+
+    const backlog = d === null
+      ? x.backlog
+      : Math.max(0,x.backlog+d-sent);
+
+    const submitted =
+      orders[orderKey(r)] !== undefined;
+
+    const newTransport = r === 3
+      ? orders[orderKey(r)]
+      : shipment(r+1);
+
+    const rec = recommend(r);
+
+    const instructions = [
+
+      `<b>Material einlagern (Spalte A)</b><br>
+       Verschiebe <b>${x.incoming} KK</b>
+       vom Wareneingang ins Lager.
+       Danach befinden sich
+       <b>${available} KK</b> im Lager.`,
+
+      `<b>Transport empfangen</b><br>
+       Verschiebe <b>${x.transport} KK</b>
+       vom Transport in den Wareneingang.
+       Das Transportfeld ist danach leer.`,
+
+      `<b>Eingehende Bestellung bearbeiten</b><br>
+       ${d === null
+         ? "Lies die physische Kundenbestellung und bestätige sie digital."
+         : "Neue Bestellung: <b>"+d+" KK</b>.<br>"+
+           "Alter Rückstand: "+x.backlog+" KK.<br>"+
+           "Gesamtbedarf: <b>"+(d+x.backlog)+" KK</b>."}`,
+
+      `<b>Lieferung weiterleiten (Spalte C bis E)</b><br>
+       ${d === null
+         ? "Warte auf die bestätigte Kundennachfrage."
+         : "Entnimm <b>"+sent+" KK</b> aus deinem Lager "+
+           "und liefere sie an "+customer+".<br>"+
+           "Restlager: <b>"+remaining+" KK</b>.<br>"+
+           "Neuer Rückstand: <b>"+backlog+" KK</b>."}`,
+
+      `<b>Neue Bestellung (Spalte F)</b><br>
+       Lieferant: ${supplier}.<br>
+       ${state.demand === null
+         ? "Warte auf die Kundennachfrage."
+         : "Empfohlene Bestellung: <b>"+rec+" KK</b>."}
+       <br>Bestellmenge unten eingeben.`,
+
+      `<b>Bestellung weiterleiten</b><br>
+       ${submitted
+         ? "Digital bestätigt: <b>"+
+           orders[orderKey(r)]+" KK</b>."
+         : "Klicke unten auf Bestellen."}
+       <br>Kein Bestellzettel notwendig.`,
+
+      `<b>Ware in Transport verschieben</b><br>
+       ${r === 3
+         ? submitted
+           ? "Lege <b>"+newTransport+
+             " KK</b> Rohmaterial in das Transportfeld."
+           : "Bestätige zuerst deine Produktionsbestellung."
+         : "Lege die von "+supplier+
+           " erhaltenen <b>"+newTransport+
+           " KK</b> in dein Transportfeld."}`,
+
+      `<b>Auf die nächste Woche warten</b><br>
+       Kontrolliere alle physischen Schritte.
+       Der Einzelhandel schließt die Woche
+       für alle Teilnehmer ab.`
+
+    ];
+
+    return `
+      <div class="guide">
+
+        <h2>${names[r]} – Spielanweisungen</h2>
+
+        <p>Woche ${state.week} / 26</p>
+
+        <h3>Anfangszustand der Woche</h3>
+
+        <div class="guideBoard">
+
+          <div class="guideField">
+            Lager
+            <strong>${x.stock} KK</strong>
+          </div>
+
+          <div class="guideField">
+            Wareneingang
+            <strong>${x.incoming} KK</strong>
+          </div>
+
+          <div class="guideField">
+            Transport
+            <strong>${x.transport} KK</strong>
+          </div>
+
+        </div>
+
+        <p class="guideWarning">
+          Führe die Schritte in der Reihenfolge
+          deines physischen Spielbretts aus.
+          Jeder Schritt darf nur einmal pro Woche
+          ausgeführt werden.
+        </p>
+
+        ${instructions.map((instruction,i) => {
+
+          const checked = guideChecks[guideKey(r,i)];
+
+          return `
+            <div class="guideStep ${checked?"guideDone":""}">
+
+              <span class="guideNumber">${i+1}</span>
+
+              <div style="flex:1">
+                ${instruction}
+              </div>
+
+              <input type="checkbox"
+                aria-label="Schritt ${i+1} erledigt"
+                data-guide-role="${r}"
+                data-guide-step="${i}"
+                ${checked?"checked":""}>
+
+            </div>
+          `;
+
+        }).join("")}
+
+        <div class="guideResult">
+
+          <h3>Berechneter Endzustand</h3>
+
+          ${d === null
+            ? "<p>Lager und Rückstand werden nach der Nachfragebestätigung berechnet.</p>"
+            : `<p>Lager: <b>${remaining} KK</b></p>
+               <p>Rückstand: <b>${backlog} KK</b></p>
+               <p>Wochenkosten:
+                 <b>${remaining+2*backlog} €</b>
+               </p>`}
+
+          <p>Wareneingang:
+            <b>${x.transport} KK</b>
+          </p>
+
+          <p>Transport:
+            <b>${newTransport===undefined
+              ?"Noch offen"
+              :newTransport+" KK"}</b>
+          </p>
+
+        </div>
+
+      </div>
+    `;
+
+  }).join("");
+
+  document.querySelectorAll(
+    "[data-guide-step]"
+  ).forEach(el => {
+
+    el.onchange = () => {
+
+      const r = Number(el.dataset.guideRole);
+      const i = Number(el.dataset.guideStep);
+
+      guideChecks[guideKey(r,i)] = el.checked;
+
+      el.closest(".guideStep").classList.toggle(
+        "guideDone",el.checked
+      );
+
+    };
+
+  });
+
+}
+
+// Bestehende Funktionen und Diagramme behalten
+
+const renderV22 = render;
+
+render = function() {
+  renderV22();
+  renderPhysicalGuide();
+};
+
+document.title = "BeerFlow V2.3";
+
+document.querySelector("header h1").textContent =
+  "BeerFlow V2.3 – Digital Game Assistant";
+
+// =========================================
+// BeerFlow V2.3 - Digital Game Assistant
+// =========================================
+
+const guideStyle = document.createElement("style");
+
+guideStyle.textContent = `
+.guide {
+  background: #fff;
+  border: 2px solid #176b60;
+  border-radius: 12px;
+  padding: 18px;
+  margin-bottom: 16px;
+}
+.guideBoard {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+  margin: 15px 0;
+}
+.guideField {
+  background: #b6d5eb;
+  color: #16374b;
+  border: 1px solid #729dbb;
+  border-radius: 8px;
+  padding: 12px 5px;
+  text-align: center;
+}
+.guideField strong {
+  display: block;
+  font-size: 26px;
+  margin-top: 8px;
+}
+.guideStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.guideNumber {
+  min-width: 28px;
+  height: 28px;
+  background: #176b60;
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+}
+.guideStep input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.guideDone {
+  background: #e4f3e9;
+}
+.guideResult {
+  background: #e4f3e9;
+  padding: 12px;
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.guideWarning {
+  background: #fff3cd;
+  padding: 10px;
+  border-radius: 8px;
+}
+`;
+
+document.head.appendChild(guideStyle);
+
+const guidePanel = document.createElement("section");
+
+guidePanel.id = "physicalGuide";
+
+$("cards").before(guidePanel);
+
+// Physische Schritte pro Rolle und Woche merken
+
+const guideChecks = {};
+
+function guideKey(r,i) {
+  return room + "_" + state.week + "_" + r + "_" + i;
+}
+
+function renderPhysicalGuide() {
+
+  if (!state) return;
+
+  if (state.week > 26) {
+    guidePanel.innerHTML = `
+      <div class="guide">
+        <h2>Spiel abgeschlossen</h2>
+        <p>Alle 26 Spielwochen wurden beendet.</p>
+        <p>Gesamtkosten: <b>${state.total} €</b></p>
+      </div>
+    `;
+    return;
+  }
+
+  if (!local && role === 4) {
+    guidePanel.innerHTML = `
+      <div class="guide">
+        <h2>Beobachter / Professor</h2>
+        <p>Live-Statistik aller vier Rollen.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const activeRoles = local ? [0,1,2,3] : [role];
+
+  guidePanel.innerHTML = activeRoles.map(r => {
+
+    const x = state.roles[r];
+
+    const customer = r === 0
+      ? "Endkunden"
+      : names[r-1];
+
+    const supplier = r === 3
+      ? "Rohmaterial"
+      : names[r+1];
+
+    const d = demandFor(r);
+
+    const sent = shipment(r);
+
+    const available = x.stock + x.incoming;
+
+    const remaining = available - sent;
+
+    const backlog = d === null
+      ? x.backlog
+      : Math.max(0,x.backlog+d-sent);
+
+    const submitted =
+      orders[orderKey(r)] !== undefined;
+
+    const newTransport = r === 3
+      ? orders[orderKey(r)]
+      : shipment(r+1);
+
+    const rec = recommend(r);
+
+    const instructions = [
+
+      `<b>Material einlagern (Spalte A)</b><br>
+       Verschiebe <b>${x.incoming} KK</b>
+       vom Wareneingang ins Lager.
+       Danach befinden sich
+       <b>${available} KK</b> im Lager.`,
+
+      `<b>Transport empfangen</b><br>
+       Verschiebe <b>${x.transport} KK</b>
+       vom Transport in den Wareneingang.
+       Das Transportfeld ist danach leer.`,
+
+      `<b>Eingehende Bestellung bearbeiten</b><br>
+       ${d === null
+         ? "Lies die physische Kundenbestellung und bestätige sie digital."
+         : "Neue Bestellung: <b>"+d+" KK</b>.<br>"+
+           "Alter Rückstand: "+x.backlog+" KK.<br>"+
+           "Gesamtbedarf: <b>"+(d+x.backlog)+" KK</b>."}`,
+
+      `<b>Lieferung weiterleiten (Spalte C bis E)</b><br>
+       ${d === null
+         ? "Warte auf die bestätigte Kundennachfrage."
+         : "Entnimm <b>"+sent+" KK</b> aus deinem Lager "+
+           "und liefere sie an "+customer+".<br>"+
+           "Restlager: <b>"+remaining+" KK</b>.<br>"+
+           "Neuer Rückstand: <b>"+backlog+" KK</b>."}`,
+
+      `<b>Neue Bestellung (Spalte F)</b><br>
+       Lieferant: ${supplier}.<br>
+       ${state.demand === null
+         ? "Warte auf die Kundennachfrage."
+         : "Empfohlene Bestellung: <b>"+rec+" KK</b>."}
+       <br>Bestellmenge unten eingeben.`,
+
+      `<b>Bestellung weiterleiten</b><br>
+       ${submitted
+         ? "Digital bestätigt: <b>"+
+           orders[orderKey(r)]+" KK</b>."
+         : "Klicke unten auf Bestellen."}
+       <br>Kein Bestellzettel notwendig.`,
+
+      `<b>Ware in Transport verschieben</b><br>
+       ${r === 3
+         ? submitted
+           ? "Lege <b>"+newTransport+
+             " KK</b> Rohmaterial in das Transportfeld."
+           : "Bestätige zuerst deine Produktionsbestellung."
+         : "Lege die von "+supplier+
+           " erhaltenen <b>"+newTransport+
+           " KK</b> in dein Transportfeld."}`,
+
+      `<b>Auf die nächste Woche warten</b><br>
+       Kontrolliere alle physischen Schritte.
+       Der Einzelhandel schließt die Woche
+       für alle Teilnehmer ab.`
+
+    ];
+
+    return `
+      <div class="guide">
+
+        <h2>${names[r]} – Spielanweisungen</h2>
+
+        <p>Woche ${state.week} / 26</p>
+
+        <h3>Anfangszustand der Woche</h3>
+
+        <div class="guideBoard">
+
+          <div class="guideField">
+            Lager
+            <strong>${x.stock} KK</strong>
+          </div>
+
+          <div class="guideField">
+            Wareneingang
+            <strong>${x.incoming} KK</strong>
+          </div>
+
+          <div class="guideField">
+            Transport
+            <strong>${x.transport} KK</strong>
+          </div>
+
+        </div>
+
+        <p class="guideWarning">
+          Führe die Schritte in der Reihenfolge
+          deines physischen Spielbretts aus.
+          Jeder Schritt darf nur einmal pro Woche
+          ausgeführt werden.
+        </p>
+
+        ${instructions.map((instruction,i) => {
+
+          const checked = guideChecks[guideKey(r,i)];
+
+          return `
+            <div class="guideStep ${checked?"guideDone":""}">
+
+              <span class="guideNumber">${i+1}</span>
+
+              <div style="flex:1">
+                ${instruction}
+              </div>
+
+              <input type="checkbox"
+                aria-label="Schritt ${i+1} erledigt"
+                data-guide-role="${r}"
+                data-guide-step="${i}"
+                ${checked?"checked":""}>
+
+            </div>
+          `;
+
+        }).join("")}
+
+        <div class="guideResult">
+
+          <h3>Berechneter Endzustand</h3>
+
+          ${d === null
+            ? "<p>Lager und Rückstand werden nach der Nachfragebestätigung berechnet.</p>"
+            : `<p>Lager: <b>${remaining} KK</b></p>
+               <p>Rückstand: <b>${backlog} KK</b></p>
+               <p>Wochenkosten:
+                 <b>${remaining+2*backlog} €</b>
+               </p>`}
+
+          <p>Wareneingang:
+            <b>${x.transport} KK</b>
+          </p>
+
+          <p>Transport:
+            <b>${newTransport===undefined
+              ?"Noch offen"
+              :newTransport+" KK"}</b>
+          </p>
+
+        </div>
+
+      </div>
+    `;
+
+  }).join("");
+
+  document.querySelectorAll(
+    "[data-guide-step]"
+  ).forEach(el => {
+
+    el.onchange = () => {
+
+      const r = Number(el.dataset.guideRole);
+      const i = Number(el.dataset.guideStep);
+
+      guideChecks[guideKey(r,i)] = el.checked;
+
+      el.closest(".guideStep").classList.toggle(
+        "guideDone",el.checked
+      );
+
+    };
+
+  });
+
+}
+
+// Bestehende Funktionen und Diagramme behalten
+
+const renderV22 = render;
+
+render = function() {
+  renderV22();
+  renderPhysicalGuide();
+};
+
+document.title = "BeerFlow V2.3";
+
+document.querySelector("header h1").textContent =
+  "BeerFlow V2.3 – Digital Game Assistant";
+
 })();
 </script>
 
