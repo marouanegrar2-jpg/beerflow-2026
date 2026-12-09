@@ -1,6 +1,254 @@
 
 <!DOCTYPE html>
 <html lang="de">
+  
+<style id="beerflow-v3-design">
+
+:root {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --panel: #152033;
+  --border: #2b3b50;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --green: #34d399;
+  --red: #fb7185;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, Arial, sans-serif;
+  font-size: 14px;
+}
+
+header {
+  background: #101a2b;
+  border-bottom: 1px solid var(--border);
+  padding: 14px 24px;
+}
+
+header h1 {
+  font-size: 24px;
+  color: var(--accent);
+}
+
+header p {
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+main {
+  max-width: 1800px;
+  padding: 14px;
+}
+
+.panel, .role, .guide {
+  background: var(--panel) !important;
+  color: var(--text);
+  border: 1px solid var(--border) !important;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+  box-shadow: none;
+  min-width: 0;
+}
+
+h2 {
+  font-size: 19px;
+  margin-bottom: 10px;
+}
+
+h3 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+p {
+  margin: 6px 0;
+  line-height: 1.4;
+}
+
+.small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.metric {
+  font-size: 28px;
+  font-weight: 750;
+  margin: 4px 0;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: background .15s;
+}
+
+button:hover {
+  background: #1d4ed8;
+}
+
+button.secondary {
+  background: #334155;
+}
+
+input, select {
+  background: #0b1220;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 9px;
+  font-size: 14px;
+}
+
+.orderInput {
+  width: 85px;
+  font-size: 20px;
+  font-weight: bold;
+  text-align: center;
+}
+
+.grid {
+  gap: 10px;
+}
+
+#cards {
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+}
+
+#cards .role:nth-child(1) {
+  border-top: 4px solid #38bdf8 !important;
+}
+
+#cards .role:nth-child(2) {
+  border-top: 4px solid #a78bfa !important;
+}
+
+#cards .role:nth-child(3) {
+  border-top: 4px solid #fbbf24 !important;
+}
+
+#cards .role:nth-child(4) {
+  border-top: 4px solid #34d399 !important;
+}
+
+.role.active {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.green {
+  color: var(--green) !important;
+}
+
+.red {
+  color: var(--red) !important;
+}
+
+.role .green {
+  background: #10382f;
+  border-radius: 7px;
+  padding: 9px;
+}
+
+.role .green b {
+  font-size: 22px;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.status {
+  background: #142d3c;
+  color: #bae6fd;
+  padding: 8px 12px;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.status.error {
+  background: #451a24;
+  color: #fecdd3;
+}
+
+.guideField {
+  background: #0d1728 !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+
+.guideField strong {
+  font-size: 22px !important;
+  color: var(--accent);
+}
+
+.guideStep {
+  padding: 7px !important;
+  font-size: 13px;
+  border-color: var(--border) !important;
+}
+
+.guideDone, .guideResult {
+  background: #10382f !important;
+}
+
+.guideWarning {
+  background: #392e16 !important;
+  color: #fde68a;
+}
+
+.guideNumber {
+  background: #2563eb !important;
+}
+
+td, th {
+  border-color: var(--border);
+  padding: 8px;
+}
+
+#analyticsCharts {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#analyticsCharts svg {
+  background: #f8fafc;
+  border-radius: 8px;
+}
+
+@media (max-width: 1000px) {
+  #cards {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  main {
+    padding: 8px;
+  }
+
+  #cards, #analyticsCharts {
+    grid-template-columns: 1fr;
+  }
+
+  header h1 {
+    font-size: 20px;
+  }
+}
+
+</style>
+
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1643,6 +1891,343 @@ document.title = "BeerFlow V2.4";
 
 document.querySelector("header h1").textContent =
   "BeerFlow V2.4 - Shared Game Timer";
+
+// =========================================
+// BeerFlow V3.0 - Compact Control Center
+// =========================================
+
+const v3Style = document.createElement("style");
+
+v3Style.textContent = `
+
+#v3Navigation {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+#v3Navigation button {
+  flex: 1;
+  background: #1e293b;
+  border: 1px solid #334155;
+  margin: 0;
+}
+
+#v3Navigation button.selected {
+  background: #2563eb;
+  border-color: #38bdf8;
+}
+
+#v3Header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #0b1220;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+#v3Header .panel {
+  margin-bottom: 4px;
+}
+
+#v3Header .grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+#v3Workspace {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+#v3Workspace #cards {
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+}
+
+#v3Workspace .role.active {
+  grid-column: 1 / -1;
+}
+
+#v3Workspace .role:not(.active) {
+  font-size: 12px;
+}
+
+#v3Workspace .role:not(.active) .metric {
+  font-size: 22px;
+}
+
+#v3Workspace .guide {
+  margin-bottom: 0;
+}
+
+#v3Workspace .guideStep {
+  line-height: 1.35;
+}
+
+#v3Workspace .guideBoard {
+  margin: 8px 0;
+}
+
+#v3Workspace .guideResult p {
+  display: inline-block;
+  margin-right: 12px;
+}
+
+#sharedClock {
+  display: none;
+}
+
+#timer {
+  color: #34d399;
+}
+
+#clockSettings select {
+  max-width: 180px;
+}
+
+#v3Statistics .panel {
+  margin-top: 0 !important;
+}
+
+@media (max-width: 900px) {
+
+  #v3Workspace {
+    grid-template-columns: 1fr;
+  }
+
+}
+
+@media (max-width: 600px) {
+
+  #v3Workspace #cards {
+    grid-template-columns: 1fr;
+  }
+
+  #v3Header .metric {
+    font-size: 21px;
+  }
+
+  #v3Navigation button {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+
+}
+
+`;
+
+document.head.appendChild(v3Style);
+
+const v3Game = $("game");
+const v3Top = $("roomTitle").closest(".panel");
+const v3Clock = $("sharedClock").closest(".panel");
+const v3Demand = $("demandPanel");
+const v3Cards = $("cards");
+const v3Guide = $("physicalGuide");
+const v3Control = $("next").closest(".panel");
+const v3Table = $("history").closest(".panel");
+const v3Analytics =
+  $("analyticsCharts").closest(".panel");
+
+const v3Header = document.createElement("div");
+v3Header.id = "v3Header";
+
+const v3Nav = document.createElement("nav");
+v3Nav.id = "v3Navigation";
+
+v3Nav.innerHTML = `
+  <button data-v3-tab="play">Spiel</button>
+  <button data-v3-tab="overview">Übersicht</button>
+  <button data-v3-tab="stats">Statistik</button>
+  <button data-v3-tab="settings">Steuerung</button>
+`;
+
+const v3Play = document.createElement("div");
+v3Play.id = "v3Play";
+
+const v3Workspace = document.createElement("div");
+v3Workspace.id = "v3Workspace";
+
+const v3Overview = document.createElement("div");
+v3Overview.id = "v3Overview";
+
+const v3Stats = document.createElement("div");
+v3Stats.id = "v3Statistics";
+
+const v3Settings = document.createElement("div");
+v3Settings.id = "v3Settings";
+
+// Vorhandene Elemente neu anordnen
+
+v3Game.prepend(v3Header);
+v3Header.append(v3Top, v3Nav);
+
+v3Game.append(
+  v3Play,
+  v3Overview,
+  v3Stats,
+  v3Settings
+);
+
+v3Play.append(v3Demand, v3Workspace);
+
+v3Workspace.append(v3Guide, v3Cards);
+
+v3Play.append(v3Control);
+
+v3Stats.append(v3Analytics, v3Table);
+
+v3Settings.append(v3Clock);
+
+// Kompakte Spielübersicht
+
+const v3Summary = document.createElement("div");
+v3Summary.className = "panel";
+
+v3Header.appendChild(v3Summary);
+
+const v3RoleColors = [
+  "#38bdf8",
+  "#a78bfa",
+  "#fbbf24",
+  "#34d399"
+];
+
+function v3UpdateSummary() {
+
+  if (!state) return;
+
+  v3Summary.innerHTML = `
+
+    <div style="
+      display:grid;
+      grid-template-columns:repeat(4,minmax(0,1fr));
+      gap:6px;
+      text-align:center;
+      font-size:12px;
+    ">
+
+    ${names.map((name,r) => {
+
+      const ready =
+        orders[orderKey(r)] !== undefined;
+
+      return `
+        <div style="
+          background:#0d1728;
+          border-radius:7px;
+          padding:7px 3px;
+          border-top:3px solid ${v3RoleColors[r]};
+          overflow-wrap:anywhere;
+        ">
+          <b>${name}</b>
+          <div style="
+            margin-top:5px;
+            color:${ready?"#34d399":"#94a3b8"}
+          ">
+            ${ready?"✓ Bereit":"Offen"}
+          </div>
+        </div>
+      `;
+
+    }).join("")}
+
+    </div>
+
+  `;
+
+}
+
+// Navigation
+
+let v3CurrentTab = "play";
+
+function v3ShowTab(tab) {
+
+  v3CurrentTab = tab;
+
+  v3Play.hidden = tab !== "play";
+  v3Overview.hidden = tab !== "overview";
+  v3Stats.hidden = tab !== "stats";
+  v3Settings.hidden = tab !== "settings";
+
+  if (tab === "overview") {
+
+    v3Overview.appendChild(v3Cards);
+
+  } else {
+
+    v3Workspace.appendChild(v3Cards);
+
+  }
+
+  v3Nav.querySelectorAll("button")
+    .forEach(b => {
+
+      b.classList.toggle(
+        "selected",
+        b.dataset.v3Tab === tab
+      );
+
+    });
+
+  v3RefreshCards();
+
+}
+
+function v3RefreshCards() {
+
+  v3Cards.querySelectorAll(".role")
+    .forEach((card,r) => {
+
+      card.hidden =
+        v3CurrentTab === "play" &&
+        !local &&
+        role !== 4 &&
+        role !== r;
+
+    });
+
+}
+
+// Bestehendes Rendering erweitern
+
+const v3PreviousRender = render;
+
+render = function() {
+
+  v3PreviousRender();
+
+  v3UpdateSummary();
+  v3RefreshCards();
+
+};
+
+v3Nav.querySelectorAll("button")
+  .forEach(b => {
+
+    b.onclick = () =>
+      v3ShowTab(b.dataset.v3Tab);
+
+  });
+
+v3ShowTab("play");
+
+document.title = "BeerFlow V3.0";
+
+document.querySelector("header h1")
+  .textContent = "BeerFlow V3.0";
+
+document.querySelector("header p")
+  .textContent = "Supply Chain Control Center";
+
+// =========================================
+// Ende BeerFlow V3.0
+// =========================================
 
 
 })();
