@@ -386,22 +386,38 @@ x.backlog+demand
 }
 
 function recommend(r){
-const x=state.roles[r];
-const d=demandFor(r);
 
-if(d===null)return 0;
+  const x = state.roles[r];
+  const d = demandFor(r);
 
-const available=x.stock+x.incoming;
-const shipped=shipment(r);
-const stock=available-shipped;
-const backlog=x.backlog+d-shipped;
+  if(d === null || state.demand === null)
+    return 0;
 
-const position=stock+x.transport-backlog;
-const target=forecast()*3;
+  const available = x.stock + x.incoming;
+  const shipped = shipment(r);
+  const stock = available - shipped;
+  const backlog = x.backlog + d - shipped;
 
-return Math.max(0,Math.min(10000,
-Math.round(target-position)
-));
+  let outstanding = 0;
+
+  if(r < 3){
+    outstanding =
+      x.previousOrder +
+      state.roles[r+1].backlog;
+  }
+
+  const position =
+    stock +
+    x.transport +
+    outstanding -
+    backlog;
+
+  const target = forecast() * 3;
+
+  return Math.max(0, Math.min(50,
+    Math.round(target - position)
+  ));
+
 }
 
 function render(){
@@ -467,7 +483,7 @@ ${submitted?
 `<p class="green">Bestätigt: ${orders[orderKey(r)]} KK</p>`:
 own&&state.demand!==null&&state.week<=26?
 `<input class="orderInput" id="q${r}" type="number"
-min="0" max="10000" value="${oldValues["q"+r]??rec}">
+min="0" max="50" value="${oldValues["q"+r]??rec}">
 <button data-role="${r}" class="send">Bestellen</button>`:
 "<p class='small'>Wartet auf Bestellung</p>"}
 </div>`;
@@ -522,8 +538,16 @@ tx.update(roomRef(),{state:s});
 });
 
 async function submit(r){
-const n=quantity($("q"+r).value);
-const key=orderKey(r);
+
+  const n=quantity($("q"+r).value);
+
+  if(n > 50){
+    throw new Error(
+      "Maximal 50 KK pro Woche erlaubt."
+    );
+  }
+
+  const key=orderKey(r);
 
 if(local){
 orders[key]=n;
