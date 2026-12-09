@@ -729,11 +729,18 @@ Empfohlene Bestellung: <b>${rec} KK</b>
 
 ${submitted?
 `<p class="green">Bestätigt: ${orders[orderKey(r)]} KK</p>`:
-own&&state.demand!==null&&state.week<=26?
+own &&
+state.demand !== null &&
+state.week <= 26 &&
+(r === 0 || orders[orderKey(r-1)] !== undefined)?
 `<input class="orderInput" id="q${r}" type="number"
 min="0" max="50" value="${oldValues["q"+r]??rec}">
 <button data-role="${r}" class="send">Bestellen</button>`:
-"<p class='small'>Wartet auf Bestellung</p>"}
+`<p class="small">
+${r === 0
+  ? "Wartet auf Kundennachfrage"
+  : "Wartet auf Bestellung von " + names[r-1]}
+</p>`}
 </div>`;
 }).join("");
 
@@ -786,7 +793,11 @@ tx.update(roomRef(),{state:s});
 });
 
 async function submit(r){
-
+  if(r > 0 && orders[orderKey(r-1)] === undefined){
+  throw new Error(
+    "Bitte warte auf die Bestellung von " + names[r-1]
+  );
+ }
   const n=quantity($("q"+r).value);
 
   if(n > 50){
